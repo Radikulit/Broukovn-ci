@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 public class Unit : MonoBehaviour
@@ -13,10 +14,17 @@ public class Unit : MonoBehaviour
     public Transform movementRange;
     public bool isMoving;
 
+    [Header("Подсветка радиуса движения")]
+    public Color moveRangeBlinkColor = new Color(0.2f, 1f, 0.35f, 1f);
+    public float blinkSpeed = 2f;
+
     public static Unit SelectedUnit { get; private set; }
 
     private SpriteRenderer spriteRenderer;
     private Coroutine blinkCoroutine;
+    private Coroutine rangeHighlightCoroutine;
+    private List<Plate> highlightedPlates = new List<Plate>();
+    private List<Dot> highlightedDots = new List<Dot>();
 
     private void Awake()
     {
@@ -26,10 +34,9 @@ public class Unit : MonoBehaviour
 
     private void Start()
     {
-        // Спавн и привязка на старте в зависимости от размера
         if (unitData != null && unitData.unitSize == 2 && currentDot != null)
         {
-            currentDot.SetUnit(this); // Занимает сам Dot и заносит Толстяка в 4 плитки
+            currentDot.SetUnit(this);
             transform.position = GetFlatPosition(currentDot.transform.position);
         }
         else if (currentPlate != null)
@@ -46,6 +53,7 @@ public class Unit : MonoBehaviour
         if (SelectedUnit == this) Deselect();
         else SelectUnit();
     }
+
     public void SelectUnit()
     {
         SelectedUnit?.Deselect();
@@ -55,9 +63,10 @@ public class Unit : MonoBehaviour
 
         if (blinkCoroutine != null) StopCoroutine(blinkCoroutine);
         blinkCoroutine = StartCoroutine(BlinkRoutine());
+
+        StartMovementRangeHighlight();
     }
 
-    // Движение маленького юнита по Плиткам (unitSize = 1)
     public void MoveToPlate(Plate targetPlate)
     {
         if (isMoving || targetPlate == null || (targetPlate.currentUnit != null && targetPlate.currentUnit != this)) return;
@@ -71,7 +80,6 @@ public class Unit : MonoBehaviour
         }));
     }
 
-    // Движение большой туши по Точкам (unitSize = 2)
     public void MoveToDot(Dot targetDot)
     {
         if (isMoving || targetDot == null || (targetDot.currentUnit != null && targetDot.currentUnit != this)) return;
@@ -81,11 +89,11 @@ public class Unit : MonoBehaviour
         StartCoroutine(MoveRoutine(targetDot.transform.position, () => {
             if (currentDot != null)
             {
-                currentDot.ClearUnit(); // Освобождаем старый Dot и его 4 плитки
+                currentDot.ClearUnit();
             }
 
             currentDot = targetDot;
-            currentDot.SetUnit(this);   // Занимаем новый Dot и бронируем новые 4 плитки
+            currentDot.SetUnit(this);
         }));
     }
 
@@ -93,15 +101,14 @@ public class Unit : MonoBehaviour
     {
         if (movementRange == null) return true;
         Collider col = movementRange.GetComponent<Collider>();
+        if (col == null) return true;
         return col.bounds.Contains(new Vector3(targetPos.x, col.bounds.center.y, targetPos.z));
     }
 
     private IEnumerator MoveRoutine(Vector3 targetPos, System.Action onComplete)
     {
         isMoving = true;
-        Vector3 startPos = transform.position;
         Vector3 destination = GetFlatPosition(targetPos);
-        Vector3 moveDir = (destination - startPos).normalized;
 
         if (spriteRenderer != null && destination.x != transform.position.x)
         {
@@ -110,7 +117,6 @@ public class Unit : MonoBehaviour
 
         if (animator != null) animator.SetTrigger("move");
 
-        // Плавное движение к цели
         while (Vector3.Distance(transform.position, destination) > 0.05f)
         {
             transform.position = Vector3.MoveTowards(transform.position, destination, moveSpeed * Time.deltaTime);
@@ -145,10 +151,113 @@ public class Unit : MonoBehaviour
         if (blinkCoroutine != null) StopCoroutine(blinkCoroutine);
         SetAlpha(1f);
 
-        // Возвращаем сетку в стандартный режим (для 1x1 плиток) при снятии выделения
+        StopMovementRangeHighlight();
+
         if (PlateManager.Instance != null)
         {
             PlateManager.Instance.SwitchGridMode(1);
+        }
+    }
+
+    private void StartMovementRangeHighlight()
+    {
+        StopMovementRangeHighlight();
+        CollectTargetsInRange();
+
+        if (highlightedPlates.Count > 0 || highlightedDots.Count > 0)
+        {
+            rangeHighlightCoroutine = StartCoroutine(HighlightMovementRangeRoutine());
+        }
+    }
+
+    private void StopMovementRangeHighlight()
+    {
+        if (rangeHighlightCoroutine != null)
+        {
+            StopCoroutine(rangeHighlightCoroutine);
+            rangeHighlightCoroutine = null;
+        }
+
+        for (int i = 0; i < highlightedPlates.Count; i++)
+        {
+            if (highlightedPlates[i] != null)
+            {
+                highlightedPlates[i].ClearRangeHighlight();
+            }
+        }
+        highlightedPlates.Clear();
+
+        for (int i = 0; i < highlightedDots.Count; i++)
+        {
+            if (highlightedDots[i] != null)
+            {
+                highlightedDots[i].ClearRangeHighlight();
+            }
+        }
+        highlightedDots.Clear();
+    }
+
+    private void CollectTargetsInRange()
+    {
+        highlightedPlates.Clear();
+        highlightedDots.Clear();
+
+        bool isBigUnit = unitData != null && unitData.unitSize == 2;
+
+        if (isBigUnit)
+        {
+            Dot[] allDots = FindObjectsOfType<Dot>();
+            for (int i = 0; i < allDots.Length; i++)
+            {
+                Dot dot = allDots[i];
+                if (dot == null || !dot.gameObject.activeInHierarchy) continue;
+                if (!IsInRange(dot.transform.position)) continue;
+                if (dot.currentUnit != null && dot.currentUnit != this) continue;
+
+                highlightedDots.Add(dot);
+            }
+        }
+        else
+        {
+            Plate[] allPlates = FindObjectsOfType<Plate>();
+            for (int i = 0; i < allPlates.Length; i++)
+            {
+                Plate plate = allPlates[i];
+                if (plate == null || !plate.gameObject.activeInHierarchy) continue;
+                if (!IsInRange(plate.transform.position)) continue;
+                if (plate.currentUnit != null && plate.currentUnit != this) continue;
+
+                highlightedPlates.Add(plate);
+            }
+        }
+    }
+
+    private IEnumerator HighlightMovementRangeRoutine()
+    {
+        Color baseYellow = new Color(1f, 0xEC / 255f, 0f, 1f); // #FFEC00
+
+        while (true)
+        {
+            float t = (Mathf.Sin(Time.time * blinkSpeed) + 1f) * 0.5f;
+            Color currentTint = Color.Lerp(baseYellow, moveRangeBlinkColor, t);
+
+            for (int i = 0; i < highlightedPlates.Count; i++)
+            {
+                if (highlightedPlates[i] != null)
+                {
+                    highlightedPlates[i].SetRangeHighlightColor(currentTint);
+                }
+            }
+
+            for (int i = 0; i < highlightedDots.Count; i++)
+            {
+                if (highlightedDots[i] != null)
+                {
+                    highlightedDots[i].SetRangeHighlightColor(currentTint);
+                }
+            }
+
+            yield return null;
         }
     }
 

@@ -8,21 +8,25 @@ public class Plate : MonoBehaviour
     private Collider plateCollider;
     private MeshRenderer meshRenderer;
     private Material defaultMaterial;
+    private Color baseColor;
+    private bool isRangeHighlighted;
 
     private void Awake()
     {
         plateCollider = GetComponent<Collider>();
         meshRenderer = GetComponent<MeshRenderer>();
-        if (meshRenderer != null) defaultMaterial = meshRenderer.material;
+        if (meshRenderer != null)
+        {
+            defaultMaterial = meshRenderer.material;
+            baseColor = defaultMaterial.color;
+        }
     }
 
     private void OnTriggerEnter(Collider other)
     {
-        // Пытаемся найти Unit на зашедшем объекте или его родителях
         Unit enteringUnit = other.GetComponentInParent<Unit>();
         if (enteringUnit != null)
         {
-            // Назначаем текущим юнитом этой плитки
             currentUnit = enteringUnit;
         }
     }
@@ -32,14 +36,14 @@ public class Plate : MonoBehaviour
         Unit exitingUnit = other.GetComponentInParent<Unit>();
         if (exitingUnit != null && currentUnit == exitingUnit)
         {
-            // Освобождаем плитку при уходе юнита
             currentUnit = null;
+            ClearRangeHighlight();
         }
     }
 
     private void OnMouseDown()
     {
-        if (Unit.SelectedUnit != null && Unit.SelectedUnit.unitData.unitSize == 1)
+        if (Unit.SelectedUnit != null && Unit.SelectedUnit.unitData != null && Unit.SelectedUnit.unitData.unitSize == 1)
         {
             Unit.SelectedUnit.MoveToPlate(this);
         }
@@ -47,7 +51,6 @@ public class Plate : MonoBehaviour
 
     private void OnMouseEnter()
     {
-        // Подсвечиваем только если плитка активна и не занята
         if (plateCollider != null && !plateCollider.enabled) return;
         if (hoverMaterial != null && meshRenderer != null)
         {
@@ -57,11 +60,33 @@ public class Plate : MonoBehaviour
 
     private void OnMouseExit()
     {
-        // Возвращаем исходный материал при уходе курсора
         if (defaultMaterial != null && meshRenderer != null)
         {
             meshRenderer.material = defaultMaterial;
-            // Восстанавливаем прозрачность для текущего состояния
+            if (isRangeHighlighted)
+            {
+                meshRenderer.material.color = baseColor;
+            }
+            SetActiveState(plateCollider != null && plateCollider.enabled);
+        }
+    }
+
+    public void SetRangeHighlightColor(Color color)
+    {
+        if (meshRenderer == null || meshRenderer.material == null) return;
+        isRangeHighlighted = true;
+        Color c = color;
+        c.a = meshRenderer.material.color.a;
+        meshRenderer.material.color = c;
+    }
+
+    public void ClearRangeHighlight()
+    {
+        isRangeHighlighted = false;
+        if (meshRenderer != null && defaultMaterial != null)
+        {
+            meshRenderer.material = defaultMaterial;
+            meshRenderer.material.color = baseColor;
             SetActiveState(plateCollider != null && plateCollider.enabled);
         }
     }

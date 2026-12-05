@@ -10,6 +10,8 @@ public class Dot : MonoBehaviour
     private Collider dotCollider;
     private MeshRenderer meshRenderer;
     private Material defaultMaterial;
+    private Color baseColor;
+    private bool isRangeHighlighted;
 
     // Список 4-х плиток, перекрываемых этим Дотом
     private List<Plate> occupiedPlates = new List<Plate>();
@@ -18,33 +20,29 @@ public class Dot : MonoBehaviour
     {
         dotCollider = GetComponent<Collider>();
         meshRenderer = GetComponent<MeshRenderer>();
-        if (meshRenderer != null) defaultMaterial = meshRenderer.material;
+        if (meshRenderer != null)
+        {
+            defaultMaterial = meshRenderer.material;
+            baseColor = defaultMaterial.color;
+        }
     }
 
-    /// <summary>
-    /// Гарантированно находит 4 самые близкие плитки к центру Дота
-    /// </summary>
     public void CacheAdjacentPlates()
     {
-        if (occupiedPlates.Count == 4) return; // Ужe закэшированы
+        if (occupiedPlates.Count == 4) return;
 
         Plate[] allPlates = FindObjectsOfType<Plate>();
 
-        // Сортируем все плитки по расстоянию до центра Dot и берём ровно 4 первых
         occupiedPlates = allPlates
             .OrderBy(p => Vector3.Distance(transform.position, p.transform.position))
             .Take(4)
             .ToList();
     }
 
-    /// <summary>
-    /// Назначает юнита на Дот и блокирует 4 смежные плитки
-    /// </summary>
     public void SetUnit(Unit newUnit)
     {
-        CacheAdjacentPlates(); // Проверка кэша на случай, если Start ещё не отработал
+        CacheAdjacentPlates();
 
-        // Если кто-то уже стоял, сначала освобождаем плитки
         if (currentUnit != null && newUnit != currentUnit)
         {
             ClearUnit();
@@ -64,9 +62,6 @@ public class Dot : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Освобождает Дот и 4 смежные плитки
-    /// </summary>
     public void ClearUnit()
     {
         CacheAdjacentPlates();
@@ -78,15 +73,17 @@ public class Dot : MonoBehaviour
                 if (plate != null && plate.currentUnit == currentUnit)
                 {
                     plate.currentUnit = null;
+                    plate.ClearRangeHighlight();
                 }
             }
         }
         currentUnit = null;
+        ClearRangeHighlight();
     }
 
     private void OnMouseDown()
     {
-        if (Unit.SelectedUnit != null && Unit.SelectedUnit.unitData.unitSize == 2)
+        if (Unit.SelectedUnit != null && Unit.SelectedUnit.unitData != null && Unit.SelectedUnit.unitData.unitSize == 2)
         {
             Unit.SelectedUnit.MoveToDot(this);
         }
@@ -106,6 +103,30 @@ public class Dot : MonoBehaviour
         if (defaultMaterial != null && meshRenderer != null)
         {
             meshRenderer.material = defaultMaterial;
+            if (isRangeHighlighted)
+            {
+                meshRenderer.material.color = baseColor;
+            }
+            SetActiveState(dotCollider != null && dotCollider.enabled);
+        }
+    }
+
+    public void SetRangeHighlightColor(Color color)
+    {
+        if (meshRenderer == null || meshRenderer.material == null) return;
+        isRangeHighlighted = true;
+        Color c = color;
+        c.a = meshRenderer.material.color.a;
+        meshRenderer.material.color = c;
+    }
+
+    public void ClearRangeHighlight()
+    {
+        isRangeHighlighted = false;
+        if (meshRenderer != null && defaultMaterial != null)
+        {
+            meshRenderer.material = defaultMaterial;
+            meshRenderer.material.color = baseColor;
             SetActiveState(dotCollider != null && dotCollider.enabled);
         }
     }
