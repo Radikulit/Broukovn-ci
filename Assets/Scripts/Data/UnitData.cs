@@ -11,6 +11,5 @@ public class UnitData : ScriptableObject
     public float damage;
     public float speed;
     public float range;
-    public float psycho;
     public int unitSize;
 }

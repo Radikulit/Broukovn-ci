@@ -9,27 +9,37 @@ public class Unit : MonoBehaviour
     public UnitData unitData;
     public float moveSpeed = 5f;
     public Plate currentPlate;
-    public Dot currentDot; // Ссылка на текущую точку для толстяка (unitSize == 2)
+    public Dot currentDot; // Для юнита с unitSize == 2
     public Transform attackRange;
     public Transform movementRange;
+    public BoxCollider modelCollider;
     public bool isMoving;
+    public bool isAttackMode;
 
-    [Header("Подсветка радиуса движения")]
+    [Header("Подсветка и состояния")]
     public Color moveRangeBlinkColor = new Color(0.2f, 1f, 0.35f, 1f);
+    public Color attackTargetBlinkColor = new Color(1f, 0.25f, 0.25f, 1f);
     public float blinkSpeed = 2f;
+    public float attackAnimDuration = 0.8f;
+    public float ghostAlpha = 0.4f;
 
     public static Unit SelectedUnit { get; private set; }
 
     private SpriteRenderer spriteRenderer;
+    private bool isGhost;
     private Coroutine blinkCoroutine;
     private Coroutine rangeHighlightCoroutine;
+    private Coroutine attackHighlightCoroutine;
+
     private List<Plate> highlightedPlates = new List<Plate>();
     private List<Dot> highlightedDots = new List<Dot>();
+    private List<Unit> attackableTargets = new List<Unit>();
 
     private void Awake()
     {
         animator = GetComponentInChildren<Animator>();
         spriteRenderer = GetComponentInChildren<SpriteRenderer>();
+        if (modelCollider == null) modelCollider = GetComponentInChildren<BoxCollider>();
     }
 
     private void Start()
@@ -46,9 +56,39 @@ public class Unit : MonoBehaviour
         }
     }
 
+    private void Update()
+    {
+        if (!isAttackMode || isMoving || !Input.GetMouseButtonDown(0) || Camera.main == null) return;
+
+        Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
+        RaycastHit[] hits = Physics.RaycastAll(ray, 200f);
+
+        for (int i = 0; i < hits.Length; i++)
+        {
+            Unit clickedUnit = hits[i].collider.GetComponentInParent<Unit>();
+            if (clickedUnit != null && clickedUnit != this)
+            {
+                TryAttackTarget(clickedUnit);
+                break;
+            }
+        }
+    }
+
     private void OnMouseDown()
     {
         if (isMoving || (TurnManager.Instance && TurnManager.Instance.CurrentUnit != this)) return;
+
+        if (isAttackMode && SelectedUnit == this)
+        {
+            ExitAttackMode();
+            return;
+        }
+
+        if (SelectedUnit != null && SelectedUnit != this && SelectedUnit.isAttackMode)
+        {
+            SelectedUnit.TryAttackTarget(this);
+            return;
+        }
 
         if (SelectedUnit == this) Deselect();
         else SelectUnit();
@@ -58,22 +98,196 @@ public class Unit : MonoBehaviour
     {
         SelectedUnit?.Deselect();
         SelectedUnit = this;
+        isAttackMode = false;
 
         if (PlateManager.Instance && unitData) PlateManager.Instance.SwitchGridMode(unitData.unitSize);
 
-        if (blinkCoroutine != null) StopCoroutine(blinkCoroutine);
-        blinkCoroutine = StartCoroutine(BlinkRoutine());
-
+        RestartCoroutine(ref blinkCoroutine, BlinkRoutine());
         StartMovementRangeHighlight();
     }
 
+    public void Deselect()
+    {
+        ExitAttackMode(restoreMoveRange: false);
+        StopMovementRangeHighlight();
+
+        if (SelectedUnit == this) SelectedUnit = null;
+        if (blinkCoroutine != null)
+        {
+            StopCoroutine(blinkCoroutine);
+            blinkCoroutine = null;
+        }
+
+        SetAlpha(isGhost ? ghostAlpha : 1f);
+
+        if (PlateManager.Instance != null)
+        {
+            PlateManager.Instance.SwitchGridMode(1);
+        }
+    }
+
+    public void SetGhostState(bool state)
+    {
+        isGhost = state;
+        if (modelCollider == null) modelCollider = GetComponentInChildren<BoxCollider>();
+        if (modelCollider != null) modelCollider.enabled = !state;
+        SetAlpha(state ? ghostAlpha : 1f);
+    }
+
+    // --- АТАКА ---
+
+    public void ToggleAttackMode()
+    {
+        if (isMoving) return;
+        if (isAttackMode) ExitAttackMode();
+        else EnterAttackMode();
+    }
+
+    public void EnterAttackMode()
+    {
+        if (isMoving) return;
+
+        SelectedUnit = this;
+        isAttackMode = true;
+        StopMovementRangeHighlight();
+
+        CollectAttackTargets();
+        RestartCoroutine(ref attackHighlightCoroutine, HighlightAttackTargetsRoutine());
+    }
+
+    public void ExitAttackMode(bool restoreMoveRange = true)
+    {
+        isAttackMode = false;
+
+        if (attackHighlightCoroutine != null)
+        {
+            StopCoroutine(attackHighlightCoroutine);
+            attackHighlightCoroutine = null;
+        }
+
+        ClearAttackTargetsTint();
+
+        if (restoreMoveRange && SelectedUnit == this)
+        {
+            StartMovementRangeHighlight();
+        }
+    }
+
+    public void TryAttackTarget(Unit target)
+    {
+        if (!isAttackMode || isMoving || target == null || target == this) return;
+        if (!attackableTargets.Contains(target)) return;
+
+        StartCoroutine(AttackRoutine(target));
+    }
+
+    public void ReceivePush()
+    {
+        if (animator == null) return;
+        StartCoroutine(PushDelayRoutine(0.5f));
+    }
+
+    private IEnumerator PushDelayRoutine(float delay)
+    {
+        yield return new WaitForSeconds(delay);
+        animator.ResetTrigger("pushed");
+        animator.SetTrigger("pushed");
+    }
+
+    private IEnumerator AttackRoutine(Unit target)
+    {
+        isMoving = true;
+        isAttackMode = false;
+
+        if (attackHighlightCoroutine != null)
+        {
+            StopCoroutine(attackHighlightCoroutine);
+            attackHighlightCoroutine = null;
+        }
+        ClearAttackTargetsTint();
+
+        FaceTarget(target.transform.position.x);
+
+        if (animator != null)
+        {
+            animator.ResetTrigger("attack");
+            animator.SetTrigger("attack");
+        }
+
+        target.ReceivePush();
+
+        yield return new WaitForSeconds(Mathf.Max(0.1f, attackAnimDuration));
+
+        if (animator != null) animator.ResetTrigger("attack");
+        if (spriteRenderer != null) spriteRenderer.flipX = false;
+
+        Deselect();
+        isMoving = false;
+    }
+
+    private void CollectAttackTargets()
+    {
+        attackableTargets.Clear();
+        if (attackRange == null) return;
+
+        Collider rangeCol = attackRange.GetComponent<Collider>();
+        if (rangeCol == null) return;
+
+        Unit[] allUnits = FindObjectsOfType<Unit>();
+        for (int i = 0; i < allUnits.Length; i++)
+        {
+            Unit u = allUnits[i];
+            if (u == null || u == this || !u.gameObject.activeInHierarchy) continue;
+
+            Collider targetCol = u.GetComponentInChildren<Collider>();
+            bool isInside = targetCol != null
+                ? rangeCol.bounds.Intersects(targetCol.bounds)
+                : rangeCol.bounds.Contains(new Vector3(u.transform.position.x, rangeCol.bounds.center.y, u.transform.position.z));
+
+            if (isInside) attackableTargets.Add(u);
+        }
+    }
+
+    private void ClearAttackTargetsTint()
+    {
+        for (int i = 0; i < attackableTargets.Count; i++)
+        {
+            if (attackableTargets[i] != null && attackableTargets[i].spriteRenderer != null)
+            {
+                attackableTargets[i].spriteRenderer.color = Color.white;
+            }
+        }
+        attackableTargets.Clear();
+    }
+
+    private IEnumerator HighlightAttackTargetsRoutine()
+    {
+        while (true)
+        {
+            float t = (Mathf.Sin(Time.time * blinkSpeed * 1.5f) + 1f) * 0.5f;
+            Color currentTint = Color.Lerp(Color.white, attackTargetBlinkColor, t);
+
+            for (int i = 0; i < attackableTargets.Count; i++)
+            {
+                if (attackableTargets[i] != null && attackableTargets[i].spriteRenderer != null)
+                {
+                    attackableTargets[i].spriteRenderer.color = currentTint;
+                }
+            }
+            yield return null;
+        }
+    }
+
+    // --- ПЕРЕМЕЩЕНИЕ ---
+
     public void MoveToPlate(Plate targetPlate)
     {
-        if (isMoving || targetPlate == null || (targetPlate.currentUnit != null && targetPlate.currentUnit != this)) return;
+        if (isMoving || isAttackMode || targetPlate == null || (targetPlate.currentUnit != null && targetPlate.currentUnit != this)) return;
         if (!IsInRange(targetPlate.transform.position)) return;
 
         Deselect();
-        StartCoroutine(MoveRoutine(targetPlate.transform.position, () => {
+        StartCoroutine(MoveRoutine(targetPlate.transform.position, () =>
+        {
             if (currentPlate != null) currentPlate.currentUnit = null;
             currentPlate = targetPlate;
             currentPlate.currentUnit = this;
@@ -82,27 +296,16 @@ public class Unit : MonoBehaviour
 
     public void MoveToDot(Dot targetDot)
     {
-        if (isMoving || targetDot == null || (targetDot.currentUnit != null && targetDot.currentUnit != this)) return;
+        if (isMoving || isAttackMode || targetDot == null || (targetDot.currentUnit != null && targetDot.currentUnit != this)) return;
         if (!IsInRange(targetDot.transform.position)) return;
 
         Deselect();
-        StartCoroutine(MoveRoutine(targetDot.transform.position, () => {
-            if (currentDot != null)
-            {
-                currentDot.ClearUnit();
-            }
-
+        StartCoroutine(MoveRoutine(targetDot.transform.position, () =>
+        {
+            if (currentDot != null) currentDot.ClearUnit();
             currentDot = targetDot;
             currentDot.SetUnit(this);
         }));
-    }
-
-    private bool IsInRange(Vector3 targetPos)
-    {
-        if (movementRange == null) return true;
-        Collider col = movementRange.GetComponent<Collider>();
-        if (col == null) return true;
-        return col.bounds.Contains(new Vector3(targetPos.x, col.bounds.center.y, targetPos.z));
     }
 
     private IEnumerator MoveRoutine(Vector3 targetPos, System.Action onComplete)
@@ -110,11 +313,7 @@ public class Unit : MonoBehaviour
         isMoving = true;
         Vector3 destination = GetFlatPosition(targetPos);
 
-        if (spriteRenderer != null && destination.x != transform.position.x)
-        {
-            spriteRenderer.flipX = destination.x > transform.position.x;
-        }
-
+        FaceTarget(destination.x);
         if (animator != null) animator.SetTrigger("move");
 
         while (Vector3.Distance(transform.position, destination) > 0.05f)
@@ -124,7 +323,6 @@ public class Unit : MonoBehaviour
         }
 
         transform.position = destination;
-
         if (spriteRenderer != null) spriteRenderer.flipX = false;
 
         if (animator != null)
@@ -134,39 +332,17 @@ public class Unit : MonoBehaviour
         }
 
         onComplete?.Invoke();
-
         isMoving = false;
-
-        if (TurnManager.Instance != null)
-        {
-            TurnManager.Instance.NextTurn();
-        }
-    }
-
-    private Vector3 GetFlatPosition(Vector3 targetPos) => new Vector3(targetPos.x, transform.position.y, targetPos.z);
-
-    public void Deselect()
-    {
-        if (SelectedUnit == this) SelectedUnit = null;
-        if (blinkCoroutine != null) StopCoroutine(blinkCoroutine);
-        SetAlpha(1f);
-
-        StopMovementRangeHighlight();
-
-        if (PlateManager.Instance != null)
-        {
-            PlateManager.Instance.SwitchGridMode(1);
-        }
     }
 
     private void StartMovementRangeHighlight()
     {
         StopMovementRangeHighlight();
-        CollectTargetsInRange();
+        CollectMovementTargets();
 
         if (highlightedPlates.Count > 0 || highlightedDots.Count > 0)
         {
-            rangeHighlightCoroutine = StartCoroutine(HighlightMovementRangeRoutine());
+            RestartCoroutine(ref rangeHighlightCoroutine, HighlightMovementRangeRoutine());
         }
     }
 
@@ -180,41 +356,32 @@ public class Unit : MonoBehaviour
 
         for (int i = 0; i < highlightedPlates.Count; i++)
         {
-            if (highlightedPlates[i] != null)
-            {
-                highlightedPlates[i].ClearRangeHighlight();
-            }
+            if (highlightedPlates[i] != null) highlightedPlates[i].ClearRangeHighlight();
         }
         highlightedPlates.Clear();
 
         for (int i = 0; i < highlightedDots.Count; i++)
         {
-            if (highlightedDots[i] != null)
-            {
-                highlightedDots[i].ClearRangeHighlight();
-            }
+            if (highlightedDots[i] != null) highlightedDots[i].ClearRangeHighlight();
         }
         highlightedDots.Clear();
     }
 
-    private void CollectTargetsInRange()
+    private void CollectMovementTargets()
     {
         highlightedPlates.Clear();
         highlightedDots.Clear();
 
-        bool isBigUnit = unitData != null && unitData.unitSize == 2;
-
-        if (isBigUnit)
+        if (unitData != null && unitData.unitSize == 2)
         {
             Dot[] allDots = FindObjectsOfType<Dot>();
             for (int i = 0; i < allDots.Length; i++)
             {
                 Dot dot = allDots[i];
-                if (dot == null || !dot.gameObject.activeInHierarchy) continue;
-                if (!IsInRange(dot.transform.position)) continue;
-                if (dot.currentUnit != null && dot.currentUnit != this) continue;
-
-                highlightedDots.Add(dot);
+                if (dot != null && dot.gameObject.activeInHierarchy && IsInRange(dot.transform.position) && (dot.currentUnit == null || dot.currentUnit == this))
+                {
+                    highlightedDots.Add(dot);
+                }
             }
         }
         else
@@ -223,11 +390,10 @@ public class Unit : MonoBehaviour
             for (int i = 0; i < allPlates.Length; i++)
             {
                 Plate plate = allPlates[i];
-                if (plate == null || !plate.gameObject.activeInHierarchy) continue;
-                if (!IsInRange(plate.transform.position)) continue;
-                if (plate.currentUnit != null && plate.currentUnit != this) continue;
-
-                highlightedPlates.Add(plate);
+                if (plate != null && plate.gameObject.activeInHierarchy && IsInRange(plate.transform.position) && (plate.currentUnit == null || plate.currentUnit == this))
+                {
+                    highlightedPlates.Add(plate);
+                }
             }
         }
     }
@@ -243,31 +409,67 @@ public class Unit : MonoBehaviour
 
             for (int i = 0; i < highlightedPlates.Count; i++)
             {
-                if (highlightedPlates[i] != null)
-                {
-                    highlightedPlates[i].SetRangeHighlightColor(currentTint);
-                }
+                if (highlightedPlates[i] != null) highlightedPlates[i].SetRangeHighlightColor(currentTint);
             }
-
             for (int i = 0; i < highlightedDots.Count; i++)
             {
-                if (highlightedDots[i] != null)
-                {
-                    highlightedDots[i].SetRangeHighlightColor(currentTint);
-                }
+                if (highlightedDots[i] != null) highlightedDots[i].SetRangeHighlightColor(currentTint);
             }
-
             yield return null;
         }
+    }
+
+    // --- ВСПОМОГАТЕЛЬНОЕ ---
+
+    private bool IsInRange(Vector3 targetPos)
+    {
+        if (movementRange == null) return true;
+        Collider col = movementRange.GetComponent<Collider>();
+        if (col == null) return true;
+        return col.bounds.Contains(new Vector3(targetPos.x, col.bounds.center.y, targetPos.z));
+    }
+
+    private void FaceTarget(float targetX)
+    {
+        if (spriteRenderer != null && targetX != transform.position.x)
+        {
+            spriteRenderer.flipX = targetX > transform.position.x;
+        }
+    }
+
+    private Vector3 GetFlatPosition(Vector3 targetPos) => new Vector3(targetPos.x, transform.position.y, targetPos.z);
+
+    private void RestartCoroutine(ref Coroutine routine, IEnumerator nextRoutine)
+    {
+        if (routine != null) StopCoroutine(routine);
+        routine = StartCoroutine(nextRoutine);
     }
 
     private IEnumerator BlinkRoutine()
     {
         if (spriteRenderer == null) yield break;
+
         while (true)
         {
-            for (float a = 1f; a >= 0.75f; a -= Time.deltaTime) { SetAlpha(a); yield return null; }
-            for (float a = 0.75f; a <= 1f; a += Time.deltaTime) { SetAlpha(a); yield return null; }
+            if (isGhost)
+            {
+                SetAlpha(ghostAlpha);
+                yield return null;
+                continue;
+            }
+
+            for (float a = 1f; a >= 0.75f; a -= Time.deltaTime)
+            {
+                if (isGhost) break;
+                SetAlpha(a);
+                yield return null;
+            }
+            for (float a = 0.75f; a <= 1f; a += Time.deltaTime)
+            {
+                if (isGhost) break;
+                SetAlpha(a);
+                yield return null;
+            }
         }
     }
 

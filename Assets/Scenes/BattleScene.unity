@@ -3518,7 +3518,7 @@ MonoBehaviour:
       m_Calls:
       - m_Target: {fileID: 1305865571}
         m_TargetAssemblyTypeName: TurnManager, Assembly-CSharp
-        m_MethodName: TriggerAttackForCurrentUnit
+        m_MethodName: EnterAttackMode
         m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
@@ -9969,15 +9969,15 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7348075659606112384, guid: dc95bc5011c844b47bb5013092a9a308, type: 3}
       propertyPath: m_LocalScale.x
-      value: 2.25
+      value: 4.75
       objectReference: {fileID: 0}
     - target: {fileID: 7348075659606112384, guid: dc95bc5011c844b47bb5013092a9a308, type: 3}
       propertyPath: m_LocalScale.y
-      value: 2.25
+      value: 4.75
       objectReference: {fileID: 0}
     - target: {fileID: 7348075659606112384, guid: dc95bc5011c844b47bb5013092a9a308, type: 3}
       propertyPath: m_LocalScale.z
-      value: 2.25
+      value: 4.75
       objectReference: {fileID: 0}
     - target: {fileID: 7645729583962919876, guid: dc95bc5011c844b47bb5013092a9a308, type: 3}
       propertyPath: m_Size.x

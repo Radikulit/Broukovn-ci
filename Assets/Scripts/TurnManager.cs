@@ -108,6 +108,13 @@ public class TurnManager : MonoBehaviour
         NextTurn();
     }
 
+    public void EnterAttackMode()
+    {
+        if (CurrentUnit != null && !CurrentUnit.isMoving)
+        {
+            CurrentUnit.ToggleAttackMode();
+        }
+    }
     private void CreateIcon(Unit unit, bool isCurrent)
     {
         if (unit == null || unit.unitData == null || unit.unitData.unitIcon == null) return;
