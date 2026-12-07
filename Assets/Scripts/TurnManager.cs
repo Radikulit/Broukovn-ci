@@ -1,7 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.Events; // Обязательно добавляем эту директиву!
+using UnityEngine.Events;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 public class TurnManager : MonoBehaviour
@@ -99,12 +100,25 @@ public class TurnManager : MonoBehaviour
         }
     }
 
+    private void TriggerClickedButtonFlip()
+    {
+        if (EventSystem.current == null) return;
+
+        GameObject currentButton = EventSystem.current.currentSelectedGameObject;
+        if (currentButton == null) return;
+
+        Animator btnAnimator = currentButton.GetComponent<Animator>();
+        if (btnAnimator != null)
+        {
+            btnAnimator.ResetTrigger("flip");
+            btnAnimator.SetTrigger("flip");
+        }
+    }
+
     public void PassTurn()
     {
         if (CurrentUnit != null && CurrentUnit.isMoving) return;
-        GameObject currentButton = UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject;
-        Animator btnAnimator = currentButton.GetComponent<Animator>();
-        btnAnimator.SetTrigger("flip");
+        TriggerClickedButtonFlip();
         NextTurn();
     }
 
@@ -112,9 +126,20 @@ public class TurnManager : MonoBehaviour
     {
         if (CurrentUnit != null && !CurrentUnit.isMoving)
         {
+            TriggerClickedButtonFlip();
             CurrentUnit.ToggleAttackMode();
         }
     }
+
+    public void EnterMoveMode()
+    {
+        if (CurrentUnit != null && !CurrentUnit.isMoving)
+        {
+            TriggerClickedButtonFlip();
+            CurrentUnit.EnterMoveMode();
+        }
+    }
+
     private void CreateIcon(Unit unit, bool isCurrent)
     {
         if (unit == null || unit.unitData == null || unit.unitData.unitIcon == null) return;
