@@ -15,6 +15,7 @@ public class Unit : MonoBehaviour
     public BoxCollider modelCollider;
     public bool isMoving;
     public bool isAttackMode;
+    public bool isMoveMode;
 
     [Header("Подсветка и состояния")]
     public Color moveRangeBlinkColor = new Color(0.2f, 1f, 0.35f, 1f);
@@ -88,7 +89,7 @@ public class Unit : MonoBehaviour
 
         if (isAttackMode && SelectedUnit == this)
         {
-            ExitAttackMode();
+            StartTurnIdle();
             return;
         }
 
@@ -98,28 +99,42 @@ public class Unit : MonoBehaviour
             return;
         }
 
-        if (SelectedUnit == this) Deselect();
-        else SelectUnit();
+        StartTurnIdle();
     }
 
-    public void SelectUnit()
+    // Нейтральное состояние хода: жук только слегка мигает и ждёт выбора действия
+    public void StartTurnIdle()
     {
         if (SelectedUnit != null && SelectedUnit != this)
             SelectedUnit.Deselect();
 
         SelectedUnit = this;
         isAttackMode = false;
+        isMoveMode = false;
 
-        if (PlateManager.Instance && unitData)
-            PlateManager.Instance.SwitchGridMode(unitData.unitSize);
+        StopRoutine(ref attackHighlightCoroutine);
+        ClearAttackTargetsTint();
+        StopMovementRangeHighlight();
 
-        RestartCoroutine(ref blinkCoroutine, BlinkRoutine());
-        StartMovementRangeHighlight();
+        if (PlateManager.Instance != null)
+            PlateManager.Instance.SwitchGridMode(1);
+
+        if (!isMoving)
+            RestartCoroutine(ref blinkCoroutine, BlinkRoutine());
+    }
+
+    public void SelectUnit()
+    {
+        StartTurnIdle();
     }
 
     public void Deselect()
     {
-        ExitAttackMode(restoreMoveRange: false);
+        isAttackMode = false;
+        isMoveMode = false;
+
+        StopRoutine(ref attackHighlightCoroutine);
+        ClearAttackTargetsTint();
         StopMovementRangeHighlight();
 
         if (SelectedUnit == this) SelectedUnit = null;
@@ -139,13 +154,20 @@ public class Unit : MonoBehaviour
         SetAlpha(state ? ghostAlpha : 1f);
     }
 
-    // --- РЕЖИМЫ И АТАКА ---
+    // --- АТАКА ---
 
     public void ToggleAttackMode()
     {
         if (isMoving) return;
-        if (isAttackMode) ExitAttackMode();
-        else EnterAttackMode();
+
+        if (isAttackMode)
+        {
+            StartTurnIdle();
+        }
+        else
+        {
+            EnterAttackMode();
+        }
     }
 
     public void EnterAttackMode()
@@ -154,19 +176,23 @@ public class Unit : MonoBehaviour
 
         SelectedUnit = this;
         isAttackMode = true;
+        isMoveMode = false;
+
         StopMovementRangeHighlight();
+        if (PlateManager.Instance != null)
+            PlateManager.Instance.SwitchGridMode(1);
 
         CollectAttackTargets();
         RestartCoroutine(ref attackHighlightCoroutine, HighlightAttackTargetsRoutine());
     }
 
-    public void ExitAttackMode(bool restoreMoveRange = true)
+    public void ExitAttackMode(bool restoreMoveRange = false)
     {
         isAttackMode = false;
         StopRoutine(ref attackHighlightCoroutine);
         ClearAttackTargetsTint();
 
-        if (restoreMoveRange && SelectedUnit == this)
+        if (restoreMoveRange && SelectedUnit == this && isMoveMode)
             StartMovementRangeHighlight();
     }
 
@@ -204,6 +230,10 @@ public class Unit : MonoBehaviour
     {
         isMoving = true;
         isAttackMode = false;
+        isMoveMode = false;
+
+        StopRoutine(ref blinkCoroutine);
+        SetAlpha(isGhost ? ghostAlpha : 1f);
 
         StopRoutine(ref attackHighlightCoroutine);
         ClearAttackTargetsTint();
@@ -228,8 +258,8 @@ public class Unit : MonoBehaviour
         if (animator != null) animator.ResetTrigger("attack");
         if (spriteRenderer != null) spriteRenderer.flipX = false;
 
-        Deselect();
         isMoving = false;
+        StartTurnIdle();
     }
 
     private void CollectAttackTargets()
@@ -286,10 +316,14 @@ public class Unit : MonoBehaviour
     {
         if (isMoving) return;
 
-        if (!isAttackMode && SelectedUnit == this && (highlightedPlates.Count > 0 || highlightedDots.Count > 0))
-            StopMovementRangeHighlight();
+        if (isMoveMode)
+        {
+            StartTurnIdle();
+        }
         else
+        {
             EnterMoveMode();
+        }
     }
 
     public void EnterMoveMode()
@@ -297,7 +331,10 @@ public class Unit : MonoBehaviour
         if (isMoving) return;
 
         isAttackMode = false;
-        ExitAttackMode(restoreMoveRange: false);
+        isMoveMode = true;
+
+        StopRoutine(ref attackHighlightCoroutine);
+        ClearAttackTargetsTint();
 
         SelectedUnit = this;
 
@@ -310,10 +347,12 @@ public class Unit : MonoBehaviour
 
     public void MoveToPlate(Plate targetPlate)
     {
-        if (isMoving || isAttackMode || targetPlate == null || (targetPlate.currentUnit != null && targetPlate.currentUnit != this)) return;
+        if (isMoving || !isMoveMode || targetPlate == null || (targetPlate.currentUnit != null && targetPlate.currentUnit != this)) return;
         if (!IsInRange(targetPlate.transform.position)) return;
 
-        Deselect();
+        isMoveMode = false;
+        StopMovementRangeHighlight();
+
         StartCoroutine(MoveRoutine(targetPlate.transform.position, () =>
         {
             if (currentPlate != null) currentPlate.currentUnit = null;
@@ -324,10 +363,12 @@ public class Unit : MonoBehaviour
 
     public void MoveToDot(Dot targetDot)
     {
-        if (isMoving || isAttackMode || targetDot == null || (targetDot.currentUnit != null && targetDot.currentUnit != this)) return;
+        if (isMoving || !isMoveMode || targetDot == null || (targetDot.currentUnit != null && targetDot.currentUnit != this)) return;
         if (!IsInRange(targetDot.transform.position)) return;
 
-        Deselect();
+        isMoveMode = false;
+        StopMovementRangeHighlight();
+
         StartCoroutine(MoveRoutine(targetDot.transform.position, () =>
         {
             if (currentDot != null) currentDot.ClearUnit();
@@ -339,6 +380,9 @@ public class Unit : MonoBehaviour
     private IEnumerator MoveRoutine(Vector3 targetPos, System.Action onComplete)
     {
         isMoving = true;
+        StopRoutine(ref blinkCoroutine);
+        SetAlpha(isGhost ? ghostAlpha : 1f);
+
         Vector3 destination = GetFlatPosition(targetPos);
 
         FaceTarget(destination.x);
@@ -361,6 +405,7 @@ public class Unit : MonoBehaviour
 
         onComplete?.Invoke();
         isMoving = false;
+        StartTurnIdle();
     }
 
     private void StartMovementRangeHighlight()
@@ -474,6 +519,9 @@ public class Unit : MonoBehaviour
     {
         if (spriteRenderer == null) yield break;
 
+        float speed = 0.4f;
+        float minAlpha = 0.85f;
+
         while (true)
         {
             if (isGhost)
@@ -483,13 +531,13 @@ public class Unit : MonoBehaviour
                 continue;
             }
 
-            for (float a = 1f; a >= 0.75f; a -= Time.deltaTime)
+            for (float a = 1f; a >= minAlpha; a -= Time.deltaTime * speed)
             {
                 if (isGhost) break;
                 SetAlpha(a);
                 yield return null;
             }
-            for (float a = 0.75f; a <= 1f; a += Time.deltaTime)
+            for (float a = minAlpha; a <= 1f; a += Time.deltaTime * speed)
             {
                 if (isGhost) break;
                 SetAlpha(a);

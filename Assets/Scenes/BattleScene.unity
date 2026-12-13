@@ -10440,7 +10440,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5114314403775805039, guid: 3d969bc9c1f4d1d4787d253805389d21, type: 3}
       propertyPath: blinkSpeed
-      value: 3
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 5114314403775805039, guid: 3d969bc9c1f4d1d4787d253805389d21, type: 3}
       propertyPath: currentPlate
@@ -10617,7 +10617,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4488566037179246598, guid: dc95bc5011c844b47bb5013092a9a308, type: 3}
       propertyPath: blinkSpeed
-      value: 3
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 4488566037179246598, guid: dc95bc5011c844b47bb5013092a9a308, type: 3}
       propertyPath: currentDot
@@ -10878,7 +10878,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7887573242183331175, guid: ae41762871f857448bda3e3dc5b0b7d8, type: 3}
       propertyPath: blinkSpeed
-      value: 3
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 7887573242183331175, guid: ae41762871f857448bda3e3dc5b0b7d8, type: 3}
       propertyPath: currentPlate

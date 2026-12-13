@@ -66,7 +66,7 @@ public class TurnManager : MonoBehaviour
         }
 
         CurrentUnit = currentRoundQueue.Dequeue();
-        CurrentUnit.SelectUnit();
+        CurrentUnit.StartTurnIdle();
 
         // Перерисовываем UI (количество листиков уменьшится)
         UpdateTurnUI();
@@ -136,7 +136,7 @@ public class TurnManager : MonoBehaviour
         if (CurrentUnit != null && !CurrentUnit.isMoving)
         {
             TriggerClickedButtonFlip();
-            CurrentUnit.EnterMoveMode();
+            CurrentUnit.ToggleMoveMode();
         }
     }
 
