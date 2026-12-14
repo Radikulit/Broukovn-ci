@@ -40,10 +40,19 @@ public class TurnManager : MonoBehaviour
 
     private void StartNewRound()
     {
+        masterTurnOrder.RemoveAll(u => u == null || !u.gameObject.activeInHierarchy || u.currentHealth <= 0f);
+
         currentRoundQueue.Clear();
         foreach (var unit in masterTurnOrder)
         {
-            if (unit != null) currentRoundQueue.Enqueue(unit);
+            currentRoundQueue.Enqueue(unit);
+        }
+
+        if (currentRoundQueue.Count == 0)
+        {
+            CurrentUnit = null;
+            UpdateTurnUI();
+            return;
         }
 
         NextTurn();
@@ -54,22 +63,24 @@ public class TurnManager : MonoBehaviour
         if (CurrentUnit != null)
         {
             onTurnEnded?.Invoke();
+            CurrentUnit.Deselect();
         }
 
-        CurrentUnit?.Deselect();
-
-        // Если все сходили — начинаем новый раунд и сбрасываем очередь
-        if (currentRoundQueue.Count == 0)
+        while (currentRoundQueue.Count > 0)
         {
-            StartNewRound();
-            return;
+            Unit candidate = currentRoundQueue.Dequeue();
+            if (candidate != null && candidate.gameObject.activeInHierarchy && candidate.currentHealth > 0f)
+            {
+                CurrentUnit = candidate;
+                CurrentUnit.StartTurnIdle();
+                UpdateTurnUI();
+                Unit.RefreshAllHealthVisibility();
+                return;
+            }
         }
 
-        CurrentUnit = currentRoundQueue.Dequeue();
-        CurrentUnit.StartTurnIdle();
-
-        // Перерисовываем UI (количество листиков уменьшится)
-        UpdateTurnUI();
+        // Если очередь опустела — начинаем новый раунд
+        StartNewRound();
     }
 
     private void UpdateTurnUI()
@@ -157,6 +168,30 @@ public class TurnManager : MonoBehaviour
         if (isCurrent)
         {
             iconObj.transform.localScale = Vector3.one * 1.15f;
+        }
+    }
+    public void RemoveUnit(Unit deadUnit)
+    {
+        if (deadUnit == null) return;
+
+        masterTurnOrder.Remove(deadUnit);
+
+        // Пересобираем очередь текущего раунда без умершего юнита
+        var aliveInQueue = currentRoundQueue.Where(u => u != null && u != deadUnit && u.gameObject.activeInHierarchy && u.currentHealth > 0f).ToList();
+        currentRoundQueue.Clear();
+        foreach (var u in aliveInQueue)
+        {
+            currentRoundQueue.Enqueue(u);
+        }
+
+        if (CurrentUnit == deadUnit)
+        {
+            CurrentUnit = null;
+            NextTurn();
+        }
+        else
+        {
+            UpdateTurnUI();
         }
     }
 }

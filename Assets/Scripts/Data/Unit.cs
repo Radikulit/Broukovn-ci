@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 
 public class Unit : MonoBehaviour
@@ -16,6 +17,11 @@ public class Unit : MonoBehaviour
     public bool isMoving;
     public bool isAttackMode;
     public bool isMoveMode;
+
+    [Header("Здоровье и UI")]
+    public GameObject bugCanvas;
+    public TMP_Text healthText;
+    public float currentHealth;
 
     [Header("Подсветка и состояния")]
     public Color moveRangeBlinkColor = new Color(0.2f, 1f, 0.35f, 1f);
@@ -53,6 +59,10 @@ public class Unit : MonoBehaviour
 
     private void Start()
     {
+        currentHealth = unitData != null ? Mathf.Max(1f, unitData.health) : 1f;
+        UpdateHealthUI();
+        SetHealthVisible(false);
+
         if (IsFatBug && currentDot != null)
         {
             currentDot.SetUnit(this);
@@ -63,6 +73,8 @@ public class Unit : MonoBehaviour
             currentPlate.currentUnit = this;
             transform.position = GetFlatPosition(currentPlate.transform.position);
         }
+
+        RefreshAllHealthVisibility();
     }
 
     private void Update()
@@ -121,6 +133,8 @@ public class Unit : MonoBehaviour
 
         if (!isMoving)
             RestartCoroutine(ref blinkCoroutine, BlinkRoutine());
+
+        RefreshAllHealthVisibility();
     }
 
     public void SelectUnit()
@@ -144,6 +158,8 @@ public class Unit : MonoBehaviour
 
         if (PlateManager.Instance != null)
             PlateManager.Instance.SwitchGridMode(1);
+
+        RefreshAllHealthVisibility();
     }
 
     public void SetGhostState(bool state)
@@ -152,6 +168,72 @@ public class Unit : MonoBehaviour
         if (modelCollider == null) modelCollider = GetComponentInChildren<BoxCollider>();
         if (modelCollider != null) modelCollider.enabled = !state;
         SetAlpha(state ? ghostAlpha : 1f);
+    }
+
+    // --- ЗДОРОВЬЕ И ВИДИМОСТЬ UI ---
+
+    public void ReceivePush(float damage = 1f)
+    {
+        currentHealth = Mathf.Max(0f, currentHealth - Mathf.Max(0f, damage));
+        UpdateHealthUI();
+
+        if (currentHealth <= 0f)
+        {
+            if (currentPlate != null && currentPlate.currentUnit == this)
+                currentPlate.currentUnit = null;
+
+            if (currentDot != null && currentDot.currentUnit == this)
+                currentDot.ClearUnit();
+
+            if (TurnManager.Instance != null)
+                TurnManager.Instance.RemoveUnit(this);
+
+            gameObject.SetActive(false);
+            RefreshAllHealthVisibility();
+            return;
+        }
+
+        if (animator != null && gameObject.activeInHierarchy)
+            StartCoroutine(PushDelayRoutine(pushDelay));
+    }
+
+    private void UpdateHealthUI()
+    {
+        if (healthText != null)
+            healthText.text = Mathf.CeilToInt(currentHealth).ToString();
+    }
+
+    public void SetHealthVisible(bool visible)
+    {
+        if (bugCanvas != null)
+            bugCanvas.SetActive(visible);
+    }
+
+    public static void RefreshAllHealthVisibility()
+    {
+        Unit active = TurnManager.Instance != null ? TurnManager.Instance.CurrentUnit : SelectedUnit;
+        Unit[] allUnits = FindObjectsOfType<Unit>();
+
+        for (int i = 0; i < allUnits.Length; i++)
+        {
+            Unit u = allUnits[i];
+            if (u == null) continue;
+
+            bool isActive = active != null && u == active;
+            bool isThreatened = active != null && active.isAttackMode && active.attackableTargets.Contains(u);
+
+            u.SetHealthVisible(u.gameObject.activeInHierarchy && (isActive || isThreatened));
+        }
+    }
+
+    private IEnumerator PushDelayRoutine(float delay)
+    {
+        yield return new WaitForSeconds(delay);
+        if (animator != null)
+        {
+            animator.ResetTrigger("pushed");
+            animator.SetTrigger("pushed");
+        }
     }
 
     // --- АТАКА ---
@@ -184,6 +266,7 @@ public class Unit : MonoBehaviour
 
         CollectAttackTargets();
         RestartCoroutine(ref attackHighlightCoroutine, HighlightAttackTargetsRoutine());
+        RefreshAllHealthVisibility();
     }
 
     public void ExitAttackMode(bool restoreMoveRange = false)
@@ -194,6 +277,8 @@ public class Unit : MonoBehaviour
 
         if (restoreMoveRange && SelectedUnit == this && isMoveMode)
             StartMovementRangeHighlight();
+
+        RefreshAllHealthVisibility();
     }
 
     public void TryAttackTarget(Unit target)
@@ -208,22 +293,6 @@ public class Unit : MonoBehaviour
 
         if (target == null || target == this || !attackableTargets.Contains(target)) return;
         StartCoroutine(AttackRoutine(new List<Unit> { target }));
-    }
-
-    public void ReceivePush()
-    {
-        if (animator == null) return;
-        StartCoroutine(PushDelayRoutine(pushDelay));
-    }
-
-    private IEnumerator PushDelayRoutine(float delay)
-    {
-        yield return new WaitForSeconds(delay);
-        if (animator != null)
-        {
-            animator.ResetTrigger("pushed");
-            animator.SetTrigger("pushed");
-        }
     }
 
     private IEnumerator AttackRoutine(List<Unit> targets)
@@ -247,10 +316,11 @@ public class Unit : MonoBehaviour
             animator.SetTrigger("attack");
         }
 
+        float dmg = unitData != null ? Mathf.Max(0f, unitData.damage) : 1f;
         for (int i = 0; i < targets.Count; i++)
         {
             if (targets[i] != null)
-                targets[i].ReceivePush();
+                targets[i].ReceivePush(dmg);
         }
 
         yield return new WaitForSeconds(Mathf.Max(0.1f, attackAnimDuration));
@@ -343,6 +413,7 @@ public class Unit : MonoBehaviour
 
         RestartCoroutine(ref blinkCoroutine, BlinkRoutine());
         StartMovementRangeHighlight();
+        RefreshAllHealthVisibility();
     }
 
     public void MoveToPlate(Plate targetPlate)
